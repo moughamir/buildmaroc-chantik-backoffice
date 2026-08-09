@@ -6,8 +6,9 @@
  * the backend app. The hc base path is `''` so every route resolves to the
  * exact path the backend serves (`/api/v1/admin/*`), preserving the previous
  * same-origin relative fetch behavior. The `x-user-id` dev-bypass header is
- * kept exactly as-is (L6e will move org-scoping to the session orgId — auth
- * semantics unchanged).
+ * sent only when VITE_AUTH_DEV_BYPASS === '1' (the backend additionally
+ * requires AUTH_DEV_BYPASS=1 in a non-production environment, with no
+ * Authorization header).
  *
  * WHY NOT `hc<AppType>` with the backend's exported type: the backend's
  * `export type AppType = typeof app` (`backend/src/index.ts:78`) carries NO
@@ -26,7 +27,7 @@ import type { ClientResponse } from 'hono/client';
 
 const ADMIN_HEADERS: Record<string, string> = {
   'Content-Type': 'application/json',
-  'x-user-id': 'super-admin',
+  ...(import.meta.env.VITE_AUTH_DEV_BYPASS === '1' ? { 'x-user-id': 'super-admin' } : {}),
 };
 
 export interface Metrics {
