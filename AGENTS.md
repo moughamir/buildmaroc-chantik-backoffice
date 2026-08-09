@@ -4,9 +4,9 @@ Super-admin/owner console for the CHANTIK SaaS platform (org metrics, tenants, a
 
 ## Stack & Serving
 - Bun + Vite + React 19 + TypeScript + Tailwind v4 (config-less) + shadcn/ui (`base-nova` style, lucide icons). No test framework.
-- **There is no standalone serving path**: the unified backend (`backend/`, Bun/Hono, port 8080) serves the compiled `dist/` at `/admin/*` with SPA fallback. `bun run dev` (Vite on 5173) has **no proxy configured** — relative `/api/v1/...` fetches 404 in dev. Test the real thing: `bun run build`, then start `cd ../backend && bun run dev` and open `http://localhost:8080/admin/`.
-- `vite.config.ts` `base: '/admin/'` is mandatory — it matches the backend mount and keeps assets from colliding with the client frontend served at `/`.
-- Backend serves `ADMIN_FRONTEND_DIR` (default `../admin-frontend/dist`) — after changing frontend code, rebuild before restarting the backend.
+- The backend serves **no UI** (API-only, Bun/Hono, port 8080). `bun run dev` (Vite on 5173) proxies `/api` → `http://localhost:8080` (see `vite.config.ts`) — open `http://localhost:5173/admin/`. Production: host the built `dist/` under `/admin/` on any static host and add that origin to the backend's `CORS_ORIGINS`.
+- `vite.config.ts` `base: '/admin/'` — keeps the console under a path on its static host.
+- API access: the backend's `CORS_ORIGINS` env var must include the origin serving this console.
 
 ## Commands
 - `bun install` — Bun only, never npm/yarn (workspace-wide rule).
