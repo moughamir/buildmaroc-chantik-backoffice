@@ -13,7 +13,7 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5174,
+    port: 8082,
     // Forward API calls to the backend during Vite dev.
     proxy: {
       '/api': 'http://localhost:8080',
