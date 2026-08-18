@@ -13,9 +13,8 @@ export default defineConfig({
     },
   },
   server: {
-    // Forward API calls to the unified backend during Vite dev.
-    // The admin console has no standalone serving path; without this,
-    // /api/v1/* requests hit the Vite dev server and 404.
+    port: 5174,
+    // Forward API calls to the backend during Vite dev.
     proxy: {
       '/api': 'http://localhost:8080',
     },
