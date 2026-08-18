@@ -124,6 +124,27 @@ export interface Webhook {
   events: string[];
 }
 
+export interface AdminProject {
+  id: string;
+  name: string;
+  status: string | null;
+  address: string | null;
+  region: string | null;
+  organizationId: string | null;
+  orgName: string | null;
+  projectType: string | null;
+  createdAt: string;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  name: string | null;
+  image: string | null;
+  role: string | null;
+  createdAt: string;
+}
+
 export interface AdminData {
   metrics: Metrics | null;
   organizations: Organization[];
@@ -143,6 +164,12 @@ type AdminApiSchema = {
   };
   '/api/v1/admin/webhooks': {
     $get: { input: {}; output: Webhook[]; outputFormat: 'json'; status: 200 };
+  };
+  '/api/v1/admin/projects': {
+    $get: { input: {}; output: AdminProject[]; outputFormat: 'json'; status: 200 };
+  };
+  '/api/v1/admin/users': {
+    $get: { input: {}; output: AdminUser[]; outputFormat: 'json'; status: 200 };
   };
 };
 
@@ -182,6 +209,18 @@ export async function loadAdminData(): Promise<AdminData> {
 export async function loadWebhooks(): Promise<Webhook[]> {
   const client = getClient();
   const result = await fetchJson<Webhook[]>('/api/v1/admin/webhooks', () => client.api.v1.admin.webhooks.$get());
+  return result ?? [];
+}
+
+export async function loadAdminProjects(): Promise<AdminProject[]> {
+  const client = getClient();
+  const result = await fetchJson<AdminProject[]>('/api/v1/admin/projects', () => client.api.v1.admin.projects.$get());
+  return result ?? [];
+}
+
+export async function loadAdminUsers(): Promise<AdminUser[]> {
+  const client = getClient();
+  const result = await fetchJson<AdminUser[]>('/api/v1/admin/users', () => client.api.v1.admin.users.$get());
   return result ?? [];
 }
 
