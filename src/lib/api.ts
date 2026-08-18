@@ -5,10 +5,15 @@
  * client), typed against an `AdminAppType` that mirrors the admin surface of
  * the backend app. The hc base path is `''` so every route resolves to the
  * exact path the backend serves (`/api/v1/admin/*`), preserving the previous
- * same-origin relative fetch behavior. The `x-user-id` dev-bypass header is
- * sent only when VITE_AUTH_DEV_BYPASS === '1' (the backend additionally
- * requires AUTH_DEV_BYPASS=1 in a non-production environment, with no
- * Authorization header).
+ * same-origin relative fetch behavior.
+ *
+ * Auth: the session token (stored in localStorage under `chantik_auth_token`,
+ * same key as the main frontend) is sent as `Authorization: Bearer <token>` on
+ * every request. The token is read from localStorage on each request — never
+ * cached at module level — so sign-in/sign-out take effect immediately. The
+ * `x-user-id` dev-bypass header is sent only when VITE_AUTH_DEV_BYPASS === '1'
+ * AND no token is present (the backend additionally requires AUTH_DEV_BYPASS=1
+ * in a non-production environment, with no Authorization header).
  *
  * WHY NOT `hc<AppType>` with the backend's exported type: the backend's
  * `export type AppType = typeof app` (`backend/src/index.ts:78`) carries NO
@@ -25,10 +30,54 @@ import { hc } from 'hono/client';
 import type { Hono } from 'hono';
 import type { ClientResponse } from 'hono/client';
 
-const ADMIN_HEADERS: Record<string, string> = {
-  'Content-Type': 'application/json',
-  ...(import.meta.env.VITE_AUTH_DEV_BYPASS === '1' ? { 'x-user-id': 'super-admin' } : {}),
-};
+// ============================================================================
+// Token helpers (localStorage-backed, shared key with the main frontend)
+// ============================================================================
+
+export const TOKEN_KEY = 'chantik_auth_token';
+
+export function getToken(): string | null {
+  return localStorage.getItem(TOKEN_KEY);
+}
+
+export function setToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+// ============================================================================
+// Auth types (better-auth email/password + bearer plugin)
+// ============================================================================
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: AuthUser;
+}
+
+/**
+ * Per-request headers. Reads the token from localStorage on every call so the
+ * client always reflects the current auth state.
+ */
+function buildHeaders(): Record<string, string> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  const token = getToken();
+  if (token) {
+    headers['Authorization'] = `Bearer ${token}`;
+  } else if (import.meta.env.VITE_AUTH_DEV_BYPASS === '1') {
+    headers['x-user-id'] = 'super-admin';
+  }
+  return headers;
+}
 
 export interface Metrics {
   totalOrganizations: number;
@@ -66,6 +115,15 @@ export interface AuditLog {
   createdAt: string;
 }
 
+export interface Webhook {
+  id: string;
+  organizationId: string;
+  orgName: string | null;
+  endpointUrl: string;
+  isActive: boolean;
+  events: string[];
+}
+
 export interface AdminData {
   metrics: Metrics | null;
   organizations: Organization[];
@@ -83,11 +141,17 @@ type AdminApiSchema = {
   '/api/v1/admin/audit-logs': {
     $get: { input: {}; output: AuditLog[]; outputFormat: 'json'; status: 200 };
   };
+  '/api/v1/admin/webhooks': {
+    $get: { input: {}; output: Webhook[]; outputFormat: 'json'; status: 200 };
+  };
 };
 
 type AdminAppType = Hono<{}, AdminApiSchema, '/'>;
 
-const client = hc<AdminAppType>('', { headers: ADMIN_HEADERS });
+/** Fresh client per call so headers reflect the current token. */
+function getClient() {
+  return hc<AdminAppType>('', { headers: buildHeaders() });
+}
 
 async function fetchJson<T>(path: string, call: () => Promise<ClientResponse<unknown>>): Promise<T | null> {
   try {
@@ -101,6 +165,7 @@ async function fetchJson<T>(path: string, call: () => Promise<ClientResponse<unk
 }
 
 export async function loadAdminData(): Promise<AdminData> {
+  const client = getClient();
   const [metrics, organizations, auditLogs] = await Promise.all([
     fetchJson<Metrics>('/api/v1/admin/metrics', () => client.api.v1.admin.metrics.$get()),
     fetchJson<Organization[]>('/api/v1/admin/organizations', () => client.api.v1.admin.organizations.$get()),
@@ -113,3 +178,62 @@ export async function loadAdminData(): Promise<AdminData> {
     auditLogs: auditLogs ?? [],
   };
 }
+
+export async function loadWebhooks(): Promise<Webhook[]> {
+  const client = getClient();
+  const result = await fetchJson<Webhook[]>('/api/v1/admin/webhooks', () => client.api.v1.admin.webhooks.$get());
+  return result ?? [];
+}
+
+// ============================================================================
+// Auth API (better-auth endpoints live under /api/auth, NOT /api/v1)
+// ============================================================================
+
+async function rawRequest<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const response = await fetch(url, {
+    ...options,
+    headers: {
+      ...buildHeaders(),
+      ...(options.headers || {}),
+    },
+  });
+
+  if (!response.ok) {
+    let message = `HTTP ${response.status}: ${response.statusText}`;
+    try {
+      const body = await response.json();
+      if (body?.error) message = body.error;
+      else if (body?.message) message = body.message;
+    } catch {
+      // Ignore JSON parse errors.
+    }
+    throw new Error(message);
+  }
+
+  return (await response.json()) as T;
+}
+
+export const authApi = {
+  /** POST /api/auth/sign-in/email → { token, user } */
+  signIn: (email: string, password: string) =>
+    rawRequest<AuthResponse>('/api/auth/sign-in/email', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+
+  /** Clears the local token, then best-effort revokes the session server-side. */
+  signOut: async (): Promise<void> => {
+    clearToken();
+    try {
+      await rawRequest<{ success: boolean }>('/api/auth/sign-out', { method: 'POST' });
+    } catch {
+      // Local token is already cleared — server-side revocation is best-effort.
+    }
+  },
+
+  /** GET /api/auth/get-session — validates the stored Bearer token. */
+  getSession: () =>
+    rawRequest<{ session: unknown; user: AuthUser } | null>('/api/auth/get-session', {
+      method: 'GET',
+    }),
+};

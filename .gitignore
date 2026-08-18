@@ -15,6 +15,9 @@ dist-ssr
 # repomix generated context
 chantik-admin.context.xml
 
+# Deepwork state (local progress tracking)
+.slim/deepwork/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
