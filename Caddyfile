@@ -1,0 +1,12 @@
+:80 {
+    root * /srv
+
+    # The Vite build uses base '/admin' (see vite.config.ts), so asset URLs are
+    # /admin/assets/... — strip the prefix so they resolve against /srv.
+    @admin path_regexp ^/admin(/.*)?$
+    rewrite @admin /{re.1}
+
+    file_server
+    try_files {path} /index.html
+    encode gzip zstd
+}
